@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { WORLD } from './world';
 
 export interface SceneBundle {
   renderer: THREE.WebGLRenderer;
@@ -42,13 +43,16 @@ export function addLabel(parent: THREE.Object3D, text: string, y: number): void 
   parent.add(label);
 }
 
-function addGround(scene: THREE.Scene, centerX: number, color: number): void {
-  const { zoneHalfWidth: w, zoneHalfDepth: d } = CONFIG.layout;
+function addGround(
+  scene: THREE.Scene,
+  zone: { centerX: number; halfWidth: number; halfDepth: number },
+  color: number,
+): void {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w * 2, 0.2, d * 2),
+    new THREE.BoxGeometry(zone.halfWidth * 2, 0.2, zone.halfDepth * 2),
     new THREE.MeshLambertMaterial({ color }),
   );
-  mesh.position.set(centerX, -0.1, 0);
+  mesh.position.set(zone.centerX, -0.1, 0);
   scene.add(mesh);
 }
 
@@ -66,21 +70,27 @@ export function createScene(container: HTMLElement): SceneBundle {
   scene.add(sun);
 
   // 바탕(잔디) + 밭 + 가게
+  // 잔디 바탕: 땅 끝까지 화면을 옮겨도 바깥이 비어 보이지 않게 땅보다 훨씬 넓게 깐다
+  const grassMargin = 45;
   const base = new THREE.Mesh(
-    new THREE.BoxGeometry(60, 0.1, 30),
+    new THREE.BoxGeometry(
+      WORLD.maxX - WORLD.minX + grassMargin * 2,
+      0.1,
+      WORLD.maxZ - WORLD.minZ + grassMargin * 2,
+    ),
     new THREE.MeshLambertMaterial({ color: 0x7cb342 }),
   );
-  base.position.y = -0.25;
+  base.position.set((WORLD.minX + WORLD.maxX) / 2, -0.25, 0);
   scene.add(base);
-  addGround(scene, CONFIG.layout.fieldCenterX, 0x8d6e4b);
-  addGround(scene, CONFIG.layout.storeCenterX, 0xd7ccc8);
+  addGround(scene, CONFIG.layout.field, 0x8d6e4b);
+  addGround(scene, CONFIG.layout.store, 0xd7ccc8);
 
   const fieldSign = new THREE.Object3D();
-  fieldSign.position.set(CONFIG.layout.fieldCenterX, 0, -CONFIG.layout.zoneHalfDepth - 0.5);
+  fieldSign.position.set(CONFIG.layout.field.centerX, 0, -CONFIG.layout.field.halfDepth - 0.5);
   addLabel(fieldSign, '밭', 1.5);
   scene.add(fieldSign);
   const storeSign = new THREE.Object3D();
-  storeSign.position.set(CONFIG.layout.storeCenterX, 0, -CONFIG.layout.zoneHalfDepth - 0.5);
+  storeSign.position.set(CONFIG.layout.store.centerX, 0, -CONFIG.layout.store.halfDepth - 0.5);
   addLabel(storeSign, '가게', 1.5);
   scene.add(storeSign);
 
@@ -140,13 +150,16 @@ export function createScene(container: HTMLElement): SceneBundle {
       // 세로는 비스듬히 보기 때문에 바닥에서는 1/sin(내려다보는 각)만큼 더 이동한다.
       pan.addScaledVector(right, -dxPx * perPx);
       pan.addScaledVector(forward, (dyPx * perPx) / Math.sin(elevation));
-      if (pan.length() > CONFIG.camera.maxPan) pan.setLength(CONFIG.camera.maxPan);
     },
     recenter() {
       pan.set(0, 0, 0);
     },
     follow(target) {
       const focus = target.clone().add(pan);
+      // 카메라 초점은 땅(밭과 가게) 영역 안에서만 움직인다. 캐릭터와의 거리는 제한하지 않는다.
+      focus.x = THREE.MathUtils.clamp(focus.x, WORLD.minX, WORLD.maxX);
+      focus.z = THREE.MathUtils.clamp(focus.z, WORLD.minZ, WORLD.maxZ);
+      pan.copy(focus).sub(target); // 끝에 닿은 만큼 어긋남도 줄여서, 반대로 끌면 바로 돌아온다
       camera.position.copy(focus).add(offset);
       camera.lookAt(focus);
     },

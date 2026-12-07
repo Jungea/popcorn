@@ -1,27 +1,33 @@
 import * as THREE from 'three';
 import { CONFIG } from './config';
 import { createState } from './sim/state';
-import { buyUpgrade, harvest, sell, useHeater, Result } from './sim/actions';
+import { buyUpgrade, dropCorn, fillCup, harvest, pickupGround, sell, useHeater, Result } from './sim/actions';
 import { tick } from './sim/tick';
 import { createScene } from './view/scene';
 import {
+  GroundView,
   PickData,
   createHeater,
   createPlayer,
+  createPopcornBox,
   createSellStand,
   createStalks,
+  syncGround,
   updateHeater,
   updatePlayerHand,
+  updatePopcornBox,
   updateStalks,
 } from './view/entities';
-import { PlayerController } from './view/player';
+import { PlayerController, clampToWorld } from './view/player';
 import { createHud } from './view/hud';
 
 const state = createState();
 const bundle = createScene(document.body);
 const stalks = createStalks(bundle.scene, state);
 const heater = createHeater(bundle.scene);
+const popcornBox = createPopcornBox(bundle.scene);
 const sellStand = createSellStand(bundle.scene);
+const groundViews = new Map<number, GroundView>();
 const playerView = createPlayer(bundle.scene);
 playerView.group.position.set(0, 0, 0);
 const player = new PlayerController(playerView.group);
@@ -43,7 +49,19 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     bundle.recenter();
   }
+  if (e.code === CONFIG.player.dropKey) {
+    // 캐릭터가 바라보는 앞쪽 바닥에 내려놓는다
+    const yaw = playerView.group.rotation.y;
+    const p = playerView.group.position;
+    const spot = clampToWorld({
+      x: p.x + Math.sin(yaw) * CONFIG.player.dropDistance,
+      z: p.z + Math.cos(yaw) * CONFIG.player.dropDistance,
+    });
+    report(dropCorn(state, spot.x, spot.z));
+  }
 });
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
 
 // 우클릭 드래그로 화면 이동 (좌클릭은 이동/상호작용 그대로)
 const canvas = bundle.renderer.domElement;
@@ -69,10 +87,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (e.button === 2) endDrag();
 });
 canvas.addEventListener('pointercancel', endDrag);
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
 
-const pickables: THREE.Object3D[] = [...stalks.map((s) => s.group), heater.group, sellStand];
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -84,11 +99,22 @@ function findPick(obj: THREE.Object3D | null): THREE.Object3D | null {
   return null;
 }
 
-bundle.renderer.domElement.addEventListener('click', (e) => {
+// 클릭할 수 있는 것들. 바닥 옥수수는 계속 바뀌므로 클릭할 때마다 모은다.
+function pickables(): THREE.Object3D[] {
+  return [
+    ...stalks.map((s) => s.group),
+    heater.group,
+    popcornBox.group,
+    sellStand,
+    ...[...groundViews.values()].map((v) => v.group),
+  ];
+}
+
+canvas.addEventListener('click', (e) => {
   const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, bundle.camera);
 
-  const hit = raycaster.intersectObjects(pickables, true)[0];
+  const hit = raycaster.intersectObjects(pickables(), true)[0];
   const picked = hit ? findPick(hit.object) : null;
   if (picked) {
     const dx = picked.position.x - playerView.group.position.x;
@@ -105,6 +131,8 @@ bundle.renderer.domElement.addEventListener('click', (e) => {
     if (data.kind === 'stalk') report(harvest(state, data.id));
     else if (data.kind === 'sell') report(sell(state));
     else if (data.kind === 'heater') report(useHeater(state));
+    else if (data.kind === 'box') report(fillCup(state));
+    else if (data.kind === 'ground') report(pickupGround(state, data.id));
     return;
   }
 
@@ -122,7 +150,9 @@ function frame(): void {
 
   updateStalks(stalks, state);
   updateHeater(heater, state, clock.elapsedTime);
-  updatePlayerHand(playerView, state.hand);
+  updatePopcornBox(popcornBox, state.box);
+  syncGround(bundle.scene, groundViews, state.ground);
+  updatePlayerHand(playerView, state.hand, state.levels.hand);
   hud.update(state, player.inStore());
 
   bundle.follow(playerView.group.position);

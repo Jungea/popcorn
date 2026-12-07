@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { WORLD } from './world';
+
+/** 밭과 가게 바깥으로 나가지 못하게 좌표를 제한한다 */
+export function clampToWorld<T extends { x: number; z: number }>(p: T): T {
+  p.x = THREE.MathUtils.clamp(p.x, WORLD.minX, WORLD.maxX);
+  p.z = THREE.MathUtils.clamp(p.z, WORLD.minZ, WORLD.maxZ);
+  return p;
+}
 
 export class PlayerController {
   target: THREE.Vector3 | null = null;
@@ -46,10 +54,7 @@ export class PlayerController {
     const maxTurn = CONFIG.player.turnSpeed * dt;
     this.group.rotation.y += THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
 
-    const { fieldCenterX, storeCenterX, zoneHalfWidth, zoneHalfDepth } = CONFIG.layout;
-    const p = this.group.position;
-    p.x = THREE.MathUtils.clamp(p.x, fieldCenterX - zoneHalfWidth, storeCenterX + zoneHalfWidth);
-    p.z = THREE.MathUtils.clamp(p.z, -zoneHalfDepth, zoneHalfDepth);
+    clampToWorld(this.group.position);
   }
 
   inStore(): boolean {

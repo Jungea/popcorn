@@ -5,10 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../src/config';
 
 const U = CONFIG.upgrades;
-const P = CONFIG.pocket;
 const H = CONFIG.heater;
 const S = CONFIG.sell;
-const LEVELS = 5;
+const MAX_LEVELS = 5; // 레벨 제한이 없는 항목은 표에 여기까지만 적는다
 
 const cost = (u: { baseCost: number; costGrowth: number }, level: number) =>
   Math.round(u.baseCost * Math.pow(u.costGrowth, level));
@@ -19,34 +18,40 @@ interface Item {
   name: string;
   effect: string;
   u: { baseCost: number; costGrowth: number };
+  maxLevel: number; // 살 수 있는 최대 레벨
   valueHeader: string;
   value: (level: number) => string;
 }
 
+const hands = CONFIG.hands;
+
 const ITEMS: Item[] = [
   {
-    key: 'pocket',
-    name: '주머니 칸',
-    effect: `칸 수 +${U.pocket.addSlots}`,
-    u: U.pocket,
-    valueHeader: '주머니 칸 수',
-    value: (l) => `${P.baseSlots + l * U.pocket.addSlots}칸`,
+    key: 'hand',
+    name: '손 키우기',
+    effect: `옥수수를 드는 그릇이 한 단계 커진다: ${hands.map((h) => `${h.name}(${h.capacity}개)`).join(' → ')}`,
+    u: U.hand,
+    maxLevel: hands.length - 1,
+    valueHeader: '그릇 (한 번에 드는 옥수수)',
+    value: (l) => `${hands[l].name} ${hands[l].capacity}개`,
   },
   {
     key: 'heat',
     name: '가열 속도',
     effect: `가열 시간 ×${U.heat.timeMultiplier} (−${n((1 - U.heat.timeMultiplier) * 100)}%)`,
     u: U.heat,
+    maxLevel: MAX_LEVELS,
     valueHeader: '가열 시간',
     value: (l) => `${n(H.baseSeconds * Math.pow(U.heat.timeMultiplier, l))}초`,
   },
   {
     key: 'price',
     name: '판매 가격',
-    effect: `팝콘 단가 ×${U.price.priceMultiplier}`,
+    effect: `옥수수 1개분 가격 ×${U.price.priceMultiplier}`,
     u: U.price,
-    valueHeader: '팝콘 1개 가격',
-    value: (l) => `${n(S.pricePerPopcorn * Math.pow(U.price.priceMultiplier, l))}원`,
+    maxLevel: MAX_LEVELS,
+    valueHeader: '옥수수 1개분 판매가',
+    value: (l) => `${n(S.pricePerCorn * Math.pow(U.price.priceMultiplier, l))}원`,
   },
 ];
 
@@ -57,10 +62,11 @@ lines.push('> 이 파일은 `npm run docs`로 `src/config.ts`에서 자동 생�
 lines.push('');
 lines.push('## 항목');
 lines.push('');
-lines.push('| 이름 | 효과 | 시작 가격 | 가격 상승률 | config 키 |');
-lines.push('| --- | --- | --- | --- | --- |');
+lines.push('| 이름 | 효과 | 시작 가격 | 가격 상승률 | 최대 레벨 | config 키 |');
+lines.push('| --- | --- | --- | --- | --- | --- |');
 for (const it of ITEMS) {
-  lines.push(`| ${it.name} | ${it.effect} | ${it.u.baseCost}원 | ×${it.u.costGrowth} | \`upgrades.${it.key}\` |`);
+  const max = it.maxLevel === MAX_LEVELS ? '제한 없음' : `${it.maxLevel}`;
+  lines.push(`| ${it.name} | ${it.effect} | ${it.u.baseCost}원 | ×${it.u.costGrowth} | ${max} | \`upgrades.${it.key}\` |`);
 }
 lines.push('');
 lines.push('## 가격 공식');
@@ -73,7 +79,7 @@ for (const it of ITEMS) {
   lines.push(`| 구매 후 레벨 | 그 레벨을 사는 가격 | ${it.valueHeader} |`);
   lines.push('| --- | --- | --- |');
   lines.push(`| 0 (시작) | - | ${it.value(0)} |`);
-  for (let l = 1; l <= LEVELS; l++) {
+  for (let l = 1; l <= it.maxLevel; l++) {
     lines.push(`| ${l} | ${cost(it.u, l - 1)}원 | ${it.value(l)} |`);
   }
   lines.push('');
